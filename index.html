@@ -558,6 +558,12 @@ function renderShell(){
   else if(st.state==="expired") licHtml = `<span class="lic-bad">⛔ Licence expirée (${new Date(st.fin).toLocaleDateString("fr-FR")})</span>`;
   else licHtml = `<span class="lic-ok">✅ Licence : ${new Date(st.fin).toLocaleDateString("fr-FR")}</span>`;
 
+  let syncHtml = "";
+  if(SUPA_STATUS === "connected") syncHtml = `<span class="lic-ok" title="Synchronisation active">🔄 Synchro OK</span>`;
+  else if(SUPA_STATUS === "connecting") syncHtml = `<span class="lic-warn">🔄 Connexion...</span>`;
+  else if(SUPA_STATUS === "error") syncHtml = `<span class="lic-bad" title="${esc(SUPA_ERROR)}">⛔ Synchro : erreur</span>`;
+  else syncHtml = `<span class="lic-warn">⚠ Non synchronisé</span>`;
+
   return `
   <div class="shell">
     <div class="sidebar-overlay" id="sidebarOverlay"></div>
@@ -578,6 +584,7 @@ function renderShell(){
         <div class="right">
           <span>${todayFR()}</span>
           <span class="user">👤 ${esc(SESSION.user)}</span>
+          ${syncHtml}
           ${licHtml}
         </div>
       </div>
@@ -1552,7 +1559,7 @@ if(_supaCfgAtStart === null){
   saveSupaConfig(_supaCfgAtStart);
 }
 if(_supaCfgAtStart && !_supaCfgAtStart.disabled && _supaCfgAtStart.url && _supaCfgAtStart.key){
-  connectSupabase(_supaCfgAtStart.url, _supaCfgAtStart.key).then(()=>{ if(PAGE==="options") renderContent(); });
+  connectSupabase(_supaCfgAtStart.url, _supaCfgAtStart.key).then(()=>{ if(SESSION.user) render(); });
 }
 
 /* ---------- Demarrage ---------- */
