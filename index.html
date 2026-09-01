@@ -65,7 +65,7 @@ input,select{font-family:inherit;}
 .nav-item.active{background:var(--hover);border-left-color:var(--green);color:#fff;}
 .nav-item .ic{font-size:16px;width:20px;text-align:center;}
 .nav-sep{height:1px;background:#16233a;margin:10px 14px;}
-.logout-btn{margin:14px;padding:10px;background:#241627;color:#ff8b7a;border-radius:4px;font-weight:700;font-size:12.5px;text-align:center;}
+.logout-btn{margin:14px;padding:10px;background:#241627;color:#ff8b7a;border-radius:4px;font-weight:700;font-size:12.5px;text-align:center;display:block;width:calc(100% - 28px);border:none;cursor:pointer;font-family:inherit;}
 .logout-btn:hover{background:#33202b;}
 
 .main{flex:1;display:flex;flex-direction:column;min-width:0;}
@@ -543,7 +543,7 @@ function renderShell(){
       <div class="nav">
         ${NAV.filter(n=> !n.adminOnly || SESSION.role==="admin").map(n=>`<div class="nav-item ${PAGE===n.id?'active':''}" data-page="${n.id}"><span class="ic">${n.icon}</span>${n.label}</div>`).join("")}
       </div>
-      <div class="logout-btn" id="logoutBtn">⎋ Déconnexion</div>
+      <button class="logout-btn" id="logoutBtn">⎋ Déconnexion</button>
     </div>
     <div class="main">
       <div class="topbar">
