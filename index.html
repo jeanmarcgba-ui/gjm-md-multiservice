@@ -222,6 +222,8 @@ function applyRemoteDB(remoteDB){
   DB = remoteDB;
   Object.assign(DB, Object.assign({}, defaultDB(), DB));
   if(DB.params.next_receipt_number == null) DB.params.next_receipt_number = 1;
+  if(DB.params.next_informatique_number == null) DB.params.next_informatique_number = 1;
+  if(DB.params.next_transfert_number == null) DB.params.next_transfert_number = 1;
   try{ localStorage.setItem(DB_KEY, JSON.stringify(DB)); }catch(e){}
   render();
 }
@@ -275,7 +277,7 @@ function defaultDB(){
       "Carmel":    { password: simpleHash("carmel001"),   role: "user" },
       "Patrice":   { password: simpleHash("Patrice002"),  role: "user" },
     },
-    params: { nom_entreprise: "MD MULTISERVICE", duree_fin: "", next_receipt_number: 1 },
+    params: { nom_entreprise: "MD MULTISERVICE", duree_fin: "", next_receipt_number: 1, next_informatique_number: 1, next_transfert_number: 1 },
     clients: [],
     pressing: [],
     informatique: [],
@@ -291,6 +293,8 @@ let DB = loadDB() || defaultDB();
 // Complete d'eventuelles cles manquantes si un ancien format est charge
 Object.assign(DB, Object.assign({}, defaultDB(), DB));
 if(DB.params.next_receipt_number == null) DB.params.next_receipt_number = 1;
+if(DB.params.next_informatique_number == null) DB.params.next_informatique_number = 1;
+if(DB.params.next_transfert_number == null) DB.params.next_transfert_number = 1;
 saveDB();
 
 function nextId(){ DB.seq = (DB.seq||1) + 1; return DB.seq; }
@@ -330,6 +334,7 @@ const MODULES = {
     label:"Informatique", icon:"💻",
     fields:[
       {key:"date_op", label:"Date", type:"date"},
+      {key:"client_id", label:"Client (optionnel)", type:"client"},
       {key:"scanner", label:"Scanner (FCFA)", type:"number"},
       {key:"photo", label:"Photo (FCFA)", type:"number"},
       {key:"impression", label:"Impression (FCFA)", type:"number"},
@@ -339,8 +344,11 @@ const MODULES = {
       {key:"vente", label:"Vente matériel (FCFA)", type:"number"},
       {key:"autre", label:"Autre (FCFA)", type:"number"},
     ],
-    columns:[["date_op","Date"],["scanner","Scanner"],["impression","Impression"],["vente","Vente"],["total","Total"]],
+    columns:[["date_op","Date"],["client_nom","Client"],["scanner","Scanner"],["impression","Impression"],["vente","Vente"],["total","Total"],["numero_recu","N° reçu"],["saisi_par","Saisi par"]],
     money:["scanner","photo","impression","traitement","relure","logo","vente","autre","total"],
+    searchable:["date_op","client_id","numero_recu","saisi_par"],
+    searchPlaceholder:"Rechercher (date, année, client, n° reçu, saisi par)...",
+    receiptPrefix:"INF", receiptCounterKey:"next_informatique_number",
     onCreate:(v)=>{ v.mois=moisOf(v.date_op); v.total = ["scanner","photo","impression","traitement","relure","logo","vente","autre"].reduce((s,k)=>s+(Number(v[k])||0),0); },
     onUpdate:(v)=>{ v.mois=moisOf(v.date_op); v.total = ["scanner","photo","impression","traitement","relure","logo","vente","autre"].reduce((s,k)=>s+(Number(v[k])||0),0); },
     recette:(v)=> Number(v.total)||0,
@@ -350,12 +358,16 @@ const MODULES = {
     label:"Transfert d'unités", icon:"📱",
     fields:[
       {key:"date_op", label:"Date", type:"date"},
+      {key:"client_id", label:"Client (optionnel)", type:"client"},
       {key:"mtn", label:"Commission MTN (FCFA)", type:"number"},
       {key:"orange", label:"Commission Orange (FCFA)", type:"number"},
       {key:"moov", label:"Commission Moov (FCFA)", type:"number"},
     ],
-    columns:[["date_op","Date"],["mtn","MTN"],["orange","Orange"],["moov","Moov"],["total","Total"]],
+    columns:[["date_op","Date"],["client_nom","Client"],["mtn","MTN"],["orange","Orange"],["moov","Moov"],["total","Total"],["numero_recu","N° reçu"],["saisi_par","Saisi par"]],
     money:["mtn","orange","moov","total"],
+    searchable:["date_op","client_id","numero_recu","saisi_par"],
+    searchPlaceholder:"Rechercher (date, année, client, n° reçu, saisi par)...",
+    receiptPrefix:"TRF", receiptCounterKey:"next_transfert_number",
     onCreate:(v)=>{ v.mois=moisOf(v.date_op); v.total=(Number(v.mtn)||0)+(Number(v.orange)||0)+(Number(v.moov)||0); },
     onUpdate:(v)=>{ v.mois=moisOf(v.date_op); v.total=(Number(v.mtn)||0)+(Number(v.orange)||0)+(Number(v.moov)||0); },
     recette:(v)=> Number(v.total)||0,
@@ -596,22 +608,25 @@ function clientLabel(id){
   const cl = DB.clients.find(x=>x.id===id);
   return cl ? cl.nom_prenom : "(client supprimé)";
 }
-let SEARCH_TERM = "";
+let SEARCH_TERMS = {};
 function renderModulePage(c, key){
   const mod = MODULES[key];
   const data = getVisibleRecords(key);
-  SEARCH_TERM = SEARCH_TERM || "";
+  const term = SEARCH_TERMS[key] || "";
   let rows = data;
-  if(mod.searchable && SEARCH_TERM.trim()){
-    const q = SEARCH_TERM.toLowerCase();
-    rows = rows.filter(r => mod.searchable.some(f => String(r[f]||"").toLowerCase().includes(q)));
+  if(mod.searchable && term.trim()){
+    const q = term.toLowerCase();
+    rows = rows.filter(r => mod.searchable.some(f => {
+      const val = f==="client_id" ? clientLabel(r.client_id) : r[f];
+      return String(val||"").toLowerCase().includes(q);
+    }));
   }
   rows = rows.slice().sort((a,b)=> b.id - a.id);
 
   c.innerHTML = `
     <div class="toolbar">
       <button class="btn success" id="btnNew">➕ Nouveau</button>
-      ${mod.searchable ? `<div class="search-box"><input id="searchInput" placeholder="Rechercher..." value="${esc(SEARCH_TERM)}"></div>` : ""}
+      ${mod.searchable ? `<div class="search-box"><input id="searchInput" placeholder="${esc(mod.searchPlaceholder||'Rechercher...')}" value="${esc(term)}"></div>` : ""}
     </div>
     <div style="overflow-x:auto;">
     <table>
@@ -633,7 +648,7 @@ function renderModulePage(c, key){
   `;
   document.getElementById("btnNew").onclick = ()=> openForm(key, null);
   if(mod.searchable){
-    document.getElementById("searchInput").addEventListener("input", e=>{ SEARCH_TERM = e.target.value; renderModulePage(c,key); });
+    document.getElementById("searchInput").addEventListener("input", e=>{ SEARCH_TERMS[key] = e.target.value; renderModulePage(c,key); });
   }
   c.querySelectorAll("tbody tr[data-id]").forEach(tr=>{
     tr.onclick = ()=> openForm(key, Number(tr.dataset.id));
@@ -716,9 +731,19 @@ function openForm(key, id){
     if(isNew){
       v.id = nextId();
       if(mod.onCreate) mod.onCreate(v);
+      if(mod.receiptPrefix){
+        const n = DB.params[mod.receiptCounterKey] || 1;
+        v.numero_recu = mod.receiptPrefix + "-" + String(n).padStart(6,"0");
+        DB.params[mod.receiptCounterKey] = n + 1;
+        v.saisi_par = SESSION.user;
+      }
       DB[key].push(v);
     } else {
       if(mod.onUpdate) mod.onUpdate(v);
+      if(mod.receiptPrefix && SESSION.user !== v.saisi_par){
+        v.modifie_par = SESSION.user;
+        v.modifie_le = todayFR();
+      }
       const idx = DB[key].findIndex(r=>r.id===id);
       DB[key][idx] = v;
     }
@@ -1265,7 +1290,7 @@ function renderExport(c){
     div.innerHTML = `<div class="lbl">${mod.icon} ${mod.label}</div><button class="btn">⬇ Exporter CSV</button>`;
     div.querySelector("button").onclick = ()=>{
       const cols = mod.columns.map(([k])=>k==="client_nom"?"client_id":k);
-      const rows = getVisibleRecords(key).map(r=> (key==="pressing") ? Object.assign({}, r, {client_nom: clientLabel(r.client_id)}) : r);
+      const rows = getVisibleRecords(key).map(r=> mod.columns.some(([k])=>k==="client_nom") ? Object.assign({}, r, {client_nom: clientLabel(r.client_id)}) : r);
       const finalCols = mod.columns.map(([k])=> k==="client_nom" ? "client_nom" : k);
       downloadBlob(`md_${key}.csv`, toCSV(rows, finalCols), "text/csv;charset=utf-8");
     };
