@@ -247,7 +247,10 @@ function applyRemoteDB(remoteDB){
   if(DB.params.next_informatique_number == null) DB.params.next_informatique_number = 1;
   if(DB.params.next_transfert_number == null) DB.params.next_transfert_number = 1;
   try{ localStorage.setItem(DB_KEY, JSON.stringify(DB)); }catch(e){}
-  render();
+  // On evite de fermer brutalement un formulaire en cours de saisie (ex: la verification
+  // automatique toutes les 15s) — les nouvelles donnees restent quand meme enregistrees,
+  // l'affichage se rafraichira au prochain changement de page.
+  if(!document.querySelector(".overlay")) render();
 }
 function subscribeRealtime(){
   if(!supabaseClient) return;
@@ -259,6 +262,22 @@ function subscribeRealtime(){
     })
     .subscribe();
 }
+async function pullLatestFromSupabase(){
+  if(!supabaseClient) return;
+  try{
+    const { data, error } = await supabaseClient.from("md_state").select("*").eq("id","main").maybeSingle();
+    if(!error && data && data.data) applyRemoteDB(data.data);
+  }catch(e){ /* pas grave, on retentera plus tard */ }
+}
+// Sur mobile, "rouvrir l'appli" remet souvent juste l'onglet au premier plan
+// sans recharger la page (le navigateur suspend l'onglet en arriere-plan).
+// On force donc une verification des dernieres donnees a chaque retour au premier plan.
+document.addEventListener("visibilitychange", ()=>{
+  if(document.visibilityState === "visible" && SESSION.user) pullLatestFromSupabase();
+});
+window.addEventListener("pageshow", (e)=>{
+  if(e.persisted && SESSION.user) pullLatestFromSupabase();
+});
 async function connectSupabase(url, key){
   SUPA_STATUS = "connecting"; SUPA_ERROR = "";
   try{
@@ -271,6 +290,7 @@ async function connectSupabase(url, key){
       await pushToSupabase();
     }
     subscribeRealtime();
+    startAutoRefresh();
     SUPA_STATUS = "connected";
   }catch(e){
     SUPA_STATUS = "error";
@@ -278,8 +298,21 @@ async function connectSupabase(url, key){
     supabaseClient = null;
   }
 }
+let _autoRefreshTimer = null;
+function startAutoRefresh(){
+  // Filet de securite si le "temps reel" de Supabase n'est pas active sur la table :
+  // on revérifie discrètement toutes les 15 secondes tant que l'appli est ouverte et visible.
+  if(_autoRefreshTimer) clearInterval(_autoRefreshTimer);
+  _autoRefreshTimer = setInterval(()=>{
+    if(document.visibilityState === "visible" && SESSION.user) pullLatestFromSupabase();
+  }, 15000);
+}
+function stopAutoRefresh(){
+  if(_autoRefreshTimer){ clearInterval(_autoRefreshTimer); _autoRefreshTimer = null; }
+}
 function disconnectSupabase(){
   if(supaChannel && supabaseClient){ try{ supabaseClient.removeChannel(supaChannel); }catch(e){} }
+  stopAutoRefresh();
   supaChannel = null; supabaseClient = null; SUPA_STATUS = "off"; SUPA_ERROR = "";
   // On garde l'URL/cle en memoire mais on marque "desactive" pour ne pas se reconnecter
   // automatiquement au prochain chargement (une deconnexion volontaire doit rester effective).
