@@ -648,7 +648,13 @@ function renderModulePage(c, key){
   `;
   document.getElementById("btnNew").onclick = ()=> openForm(key, null);
   if(mod.searchable){
-    document.getElementById("searchInput").addEventListener("input", e=>{ SEARCH_TERMS[key] = e.target.value; renderModulePage(c,key); });
+    document.getElementById("searchInput").addEventListener("input", e=>{
+      const pos = e.target.selectionStart;
+      SEARCH_TERMS[key] = e.target.value;
+      renderModulePage(c,key);
+      const el = document.getElementById("searchInput");
+      if(el){ el.focus(); el.setSelectionRange(pos, pos); }
+    });
   }
   c.querySelectorAll("tbody tr[data-id]").forEach(tr=>{
     tr.onclick = ()=> openForm(key, Number(tr.dataset.id));
@@ -899,7 +905,13 @@ function renderPressingPage(c){
     </div>
     <div class="count-lbl">${rows.length} reçu(s)</div>
   `;
-  document.getElementById("pSearch").addEventListener("input", e=>{ PRESSING_SEARCH = e.target.value; renderPressingPage(c); });
+  document.getElementById("pSearch").addEventListener("input", e=>{
+    const pos = e.target.selectionStart;
+    PRESSING_SEARCH = e.target.value;
+    renderPressingPage(c);
+    const el = document.getElementById("pSearch");
+    if(el){ el.focus(); el.setSelectionRange(pos, pos); }
+  });
   document.getElementById("btnNew").onclick = ()=> openPressingForm(null);
   c.querySelectorAll("tbody tr[data-id]").forEach(tr=>{
     tr.onclick = ()=> openPressingForm(Number(tr.dataset.id));
