@@ -411,6 +411,22 @@ const MODULES = {
 const RECETTE_MODULES = ["pressing","informatique","transferts","monnaie"];
 const DEPENSE_MODULES = ["depenses","achats"];
 
+/* ---------- Restrictions reservees au createur ---------- */
+const CREATOR_ACCOUNT_NAME = "Jean Marc";
+const FINANCIAL_MODULES = ["informatique","transferts","monnaie","depenses","achats"]; // "comptabilite" (hors Pressing = "paiement")
+function isCreator(){ return SESSION.user === CREATOR_ACCOUNT_NAME; }
+function canDeleteModule(key){
+  if(key === "pressing") return isCreator();          // partie "paiement"
+  if(FINANCIAL_MODULES.includes(key)) return isCreator(); // partie "comptabilite"
+  return SESSION.role === "admin";                     // autres modules (ex: clients) inchange
+}
+function isSalaryRecord(r){ return String(r.description||"").toLowerCase().includes("salaire"); }
+function getVisibleRecords(key){
+  const rows = DB[key] || [];
+  if(key === "depenses" && !isCreator()) return rows.filter(r=>!isSalaryRecord(r));
+  return rows;
+}
+
 /* ---------- Licence ---------- */
 function licenceStatut(){
   const fin = DB.params.duree_fin;
@@ -492,7 +508,7 @@ const NAV = [
   {id:"informatique", label:"Informatique", icon:"💻"},
   {id:"transferts", label:"Transfert d'unités", icon:"📱"},
   {id:"monnaie", label:"Monnaie Mobile", icon:"💰"},
-  {id:"comptabilite", label:"Comptabilité", icon:"📊"},
+  {id:"comptabilite", label:"Comptabilité", icon:"📊", adminOnly:true},
   {id:"depenses", label:"Dépenses", icon:"🧾"},
   {id:"achats", label:"Achats", icon:"🛒"},
   {id:"export", label:"Export / Backup", icon:"💾"},
@@ -513,7 +529,7 @@ function renderShell(){
         <div class="sub">GESTION D'ENTREPRISE</div>
       </div>
       <div class="nav">
-        ${NAV.map(n=>`<div class="nav-item ${PAGE===n.id?'active':''}" data-page="${n.id}"><span class="ic">${n.icon}</span>${n.label}</div>`).join("")}
+        ${NAV.filter(n=> !n.adminOnly || SESSION.role==="admin").map(n=>`<div class="nav-item ${PAGE===n.id?'active':''}" data-page="${n.id}"><span class="ic">${n.icon}</span>${n.label}</div>`).join("")}
       </div>
       <div class="logout-btn" id="logoutBtn">⎋ Déconnexion</div>
     </div>
@@ -557,7 +573,7 @@ function renderAccueil(c){
   let recettes = 0;
   RECETTE_MODULES.forEach(mod=>{ DB[mod].filter(r=>r.mois===m).forEach(r=>{ recettes += MODULES[mod].recette(r); }); });
   let depenses = 0;
-  DEPENSE_MODULES.forEach(mod=>{ DB[mod].filter(r=>r.mois===m).forEach(r=>{ depenses += MODULES[mod].depense(r); }); });
+  DEPENSE_MODULES.forEach(mod=>{ getVisibleRecords(mod).filter(r=>r.mois===m).forEach(r=>{ depenses += MODULES[mod].depense(r); }); });
   const solde = recettes - depenses;
   c.innerHTML = `
   <div class="dash-center">
@@ -583,7 +599,7 @@ function clientLabel(id){
 let SEARCH_TERM = "";
 function renderModulePage(c, key){
   const mod = MODULES[key];
-  const data = DB[key];
+  const data = getVisibleRecords(key);
   SEARCH_TERM = SEARCH_TERM || "";
   let rows = data;
   if(mod.searchable && SEARCH_TERM.trim()){
@@ -627,7 +643,7 @@ function renderModulePage(c, key){
 /* ---- Formulaire generique (modal) ---- */
 function openForm(key, id){
   const mod = MODULES[key];
-  const existing = id ? DB[key].find(r=>r.id===id) : null;
+  const existing = id ? getVisibleRecords(key).find(r=>r.id===id) : null;
   const isNew = !existing;
 
   const fieldsHtml = mod.fields.map(f=>{
@@ -660,7 +676,7 @@ function openForm(key, id){
       </div>
       <div class="modal-foot">
         <button class="btn success" id="btnSave">💾 Enregistrer</button>
-        ${(!isNew && SESSION.role==="admin") ? `<button class="btn danger" id="btnDel">🗑 Supprimer</button>` : ""}
+        ${(!isNew && canDeleteModule(key)) ? `<button class="btn danger" id="btnDel">🗑 Supprimer</button>` : ""}
         <button class="btn ghost" id="btnClose">❌ Fermer</button>
       </div>
     </div>`;
@@ -669,7 +685,7 @@ function openForm(key, id){
   overlay.querySelector("#btnClose").onclick = ()=> overlay.remove();
   overlay.onclick = (e)=>{ if(e.target===overlay) overlay.remove(); };
 
-  if(!isNew && SESSION.role==="admin"){
+  if(!isNew && canDeleteModule(key)){
     overlay.querySelector("#btnDel").onclick = ()=>{
       if(confirm("Supprimer cet élément ?")){
         DB[key] = DB[key].filter(r=>r.id!==id);
@@ -890,7 +906,7 @@ function openPressingForm(id){
           <button class="btn" id="btnDl">⬇ Télécharger</button>
           <button class="btn success" id="btnWaS">📲 Envoyer via WhatsApp</button>
           <button class="btn ghost" id="btnEdit">✏️ Modifier</button>
-          ${SESSION.role==="admin" ? `<button class="btn danger" id="btnDelP">🗑 Supprimer</button>` : ""}
+          ${isCreator() ? `<button class="btn danger" id="btnDelP">🗑 Supprimer</button>` : ""}
           <button class="btn ghost" id="btnCloseP">❌ Fermer</button>
         </div>
       </div>`;
@@ -899,7 +915,7 @@ function openPressingForm(id){
     overlay.querySelector("#btnWaS").onclick = ()=> sendReceiptWhatsApp(rec);
     overlay.querySelector("#btnEdit").onclick = ()=> drawFormView(rec);
     overlay.querySelector("#btnCloseP").onclick = ()=> { overlay.remove(); renderContent(); };
-    if(SESSION.role==="admin"){
+    if(isCreator()){
       overlay.querySelector("#btnDelP").onclick = ()=>{
         if(confirm("Supprimer ce reçu ?")){
           DB.pressing = DB.pressing.filter(r=>r.id!==rec.id);
@@ -1003,6 +1019,10 @@ let COMPTA_MOIS = null;
 let COMPTA_VIEW = "intro"; // "intro" | "bilan"
 
 function renderComptabilite(c){
+  if(SESSION.role !== "admin"){
+    c.innerHTML = `<div class="warn-banner">⚠ Cette page est réservée aux administrateurs.</div>`;
+    return;
+  }
   if(COMPTA_VIEW === "bilan"){ return renderBilanComptable(c); }
   c.innerHTML = `
     <div class="dash-center" style="min-height:50vh;">
@@ -1045,7 +1065,7 @@ function renderBilanComptable(c){
   const depByMod = {};
   let totalDep = 0;
   DEPENSE_MODULES.forEach(mod=>{
-    const rows = DB[mod].filter(inPeriod);
+    const rows = getVisibleRecords(mod).filter(inPeriod);
     const sum = rows.reduce((s,r)=>s+MODULES[mod].depense(r),0);
     depByMod[mod] = {sum, count: rows.length}; totalDep += sum;
   });
@@ -1104,7 +1124,7 @@ function renderBilanComptable(c){
 
 function openEntityHistory(mod, period){
   const modDef = MODULES[mod];
-  const rows = DB[mod].filter(r=> periodMatches(r, period)).slice().sort((a,b)=> b.id - a.id);
+  const rows = getVisibleRecords(mod).filter(r=> periodMatches(r, period)).slice().sort((a,b)=> b.id - a.id);
   const periodLbl = periodLabel(period);
   const amountFn = modDef.recette || modDef.depense;
   const total = rows.reduce((s,r)=> s + (amountFn ? amountFn(r) : 0), 0);
@@ -1245,7 +1265,7 @@ function renderExport(c){
     div.innerHTML = `<div class="lbl">${mod.icon} ${mod.label}</div><button class="btn">⬇ Exporter CSV</button>`;
     div.querySelector("button").onclick = ()=>{
       const cols = mod.columns.map(([k])=>k==="client_nom"?"client_id":k);
-      const rows = DB[key].map(r=> (key==="pressing") ? Object.assign({}, r, {client_nom: clientLabel(r.client_id)}) : r);
+      const rows = getVisibleRecords(key).map(r=> (key==="pressing") ? Object.assign({}, r, {client_nom: clientLabel(r.client_id)}) : r);
       const finalCols = mod.columns.map(([k])=> k==="client_nom" ? "client_nom" : k);
       downloadBlob(`md_${key}.csv`, toCSV(rows, finalCols), "text/csv;charset=utf-8");
     };
