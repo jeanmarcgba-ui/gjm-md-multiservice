@@ -259,7 +259,10 @@ async function connectSupabase(url, key){
 function disconnectSupabase(){
   if(supaChannel && supabaseClient){ try{ supabaseClient.removeChannel(supaChannel); }catch(e){} }
   supaChannel = null; supabaseClient = null; SUPA_STATUS = "off"; SUPA_ERROR = "";
-  clearSupaConfig();
+  // On garde l'URL/cle en memoire mais on marque "desactive" pour ne pas se reconnecter
+  // automatiquement au prochain chargement (une deconnexion volontaire doit rester effective).
+  const prev = loadSupaConfig();
+  saveSupaConfig({ url: (prev&&prev.url)||"", key: (prev&&prev.key)||"", disabled: true });
 }
 
 function simpleHash(str){
@@ -1496,8 +1499,19 @@ function setupInstallableApp(){
 }
 setupInstallableApp();
 
-const _supaCfgAtStart = loadSupaConfig();
-if(_supaCfgAtStart && _supaCfgAtStart.url && _supaCfgAtStart.key){
+// Connexion partagee par defaut (MD Multiservice — usage interne).
+// Permet a chaque nouvel appareil (telephone, PC) de se synchroniser
+// automatiquement sans avoir a saisir l'URL et la cle manuellement.
+const DEFAULT_SUPABASE_URL = "https://rbnsymxybhihspknfqdb.supabase.co";
+const DEFAULT_SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJibnN5bXh5YmhpaHNwa25mcWRiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODI0NTk4MDQsImV4cCI6MjA5ODAzNTgwNH0.S5Fhnsxhp2-fpThZnCksMoYNyHg-7Kr0FVtGX0ZEdUY";
+
+let _supaCfgAtStart = loadSupaConfig();
+if(_supaCfgAtStart === null){
+  // Premiere ouverture sur cet appareil : on utilise la connexion par defaut.
+  _supaCfgAtStart = { url: DEFAULT_SUPABASE_URL, key: DEFAULT_SUPABASE_KEY };
+  saveSupaConfig(_supaCfgAtStart);
+}
+if(_supaCfgAtStart && !_supaCfgAtStart.disabled && _supaCfgAtStart.url && _supaCfgAtStart.key){
   connectSupabase(_supaCfgAtStart.url, _supaCfgAtStart.key).then(()=>{ if(PAGE==="options") renderContent(); });
 }
 
